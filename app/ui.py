@@ -1,24 +1,34 @@
 """
 app/ui.py - Streamlit Chat Interface for Legal-Aid Assistant
-
-Phase 6 Goal:
-1. Provide a clean, intuitive web chat UI using Streamlit.
-2. Cache the heavy models (retriever and generator) using @st.cache_resource for instant replies.
-3. Manage conversation history with st.session_state.
-4. Render inline citations and an expandable "Sources Cited" drawer showing exact pages and excerpts.
 """
 
 import sys
 from pathlib import Path
 import streamlit as st
 
-# Add the 'app' directory to Python path so retriever and generator import cleanly
+# Add the 'app' directory to Python path
 APP_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = APP_DIR.parent
 sys.path.append(str(APP_DIR))
 
 from retriever import LegalRetriever
 from generator import LegalAnswerGenerator
+
+# --- Friendly Name Mapping for Indian Acts ---
+ACT_NAME_MAP = {
+    "A2019-35.pdf": "Consumer Protection Act, 2019",
+    "A2005-22.pdf": "Right to Information Act, 2005 (RTI)",
+    "A2000-34.pdf": "Chemical Weapons Convention Act, 2000",
+    "2019-32.pdf": "Protection of Human Rights (Amendment) Act, 2019",
+    "2009-10.pdf": "Central Universities Act, 2009",
+    "2023-18.pdf": "Jan Vishwas (Provisions Amendment) Act, 2023",
+    "2023-18 (1).pdf": "Jan Vishwas (Provisions Amendment) Act, 2023",
+}
+
+def get_act_title(filename: str) -> str:
+    """Returns official human-readable Act title if mapped, otherwise the filename."""
+    return ACT_NAME_MAP.get(filename, filename.replace(".pdf", ""))
+
 
 # --- 1. Streamlit Page Configuration ---
 st.set_page_config(
@@ -32,16 +42,11 @@ st.set_page_config(
 # --- 2. Cache Models for High Performance ---
 @st.cache_resource(show_spinner="Loading embedding model and legal knowledge base...")
 def load_rag_pipeline():
-    """
-    Initializes the retriever and generator once.
-    Streamlit caches them in memory so they don't reload on every button click.
-    """
     retriever = LegalRetriever()
     generator = LegalAnswerGenerator()
     return retriever, generator
 
 
-# Try loading the RAG pipeline; show a friendly error if something is missing
 try:
     retriever, generator = load_rag_pipeline()
     pipeline_ready = True
@@ -58,8 +63,8 @@ with st.sidebar:
     st.markdown("---")
     st.markdown("### 📖 About This Assistant")
     st.info(
-        "Answers legal queries using **Retrieval-Augmented Generation (RAG)**. "
-        "Every response is strictly grounded in official Indian acts with exact source and page citations."
+        "Answers citizen queries using **Retrieval-Augmented Generation (RAG)**. "
+        "Every response is strictly grounded in official Indian acts with exact statutory citations."
     )
 
     # Retrieval tuning slider
@@ -71,14 +76,15 @@ with st.sidebar:
         help="Higher values provide more legal context to Gemini, but take slightly longer."
     )
 
-    # List indexed acts
+    # List indexed acts in sidebar
     st.markdown("### 📚 Indexed Acts in Database")
     pdf_dir = PROJECT_ROOT / "data" / "pdfs"
     if pdf_dir.exists():
-        pdf_files = list(pdf_dir.glob("*.pdf"))
+        pdf_files = sorted(list(pdf_dir.glob("*.pdf")))
         if pdf_files:
             for pdf in pdf_files:
-                st.markdown(f"- 📄 `{pdf.name}`")
+                title = get_act_title(pdf.name)
+                st.markdown(f"- 📜 **{title}**  \n  *(File: `{pdf.name}`)*")
         else:
             st.warning("No PDFs found in `data/pdfs/`.")
     else:
@@ -95,8 +101,8 @@ with st.sidebar:
 # --- 4. Main Chat Interface ---
 st.title("🇮🇳 Indian Legal-Aid Assistant")
 st.markdown(
-    "Ask any question about consumer protection, RTI, or indexed acts. "
-    "Answers are backed by official statutory text."
+    "Ask any legal question. Responses are synthesized from verified statutory provisions "
+    "with exact Act and page citations."
 )
 
 if not pipeline_ready:
@@ -110,8 +116,8 @@ if "messages" not in st.session_state:
             "role": "assistant",
             "content": (
                 "Namaste! 🙏 I am your **Indian Legal-Aid Assistant**.\n\n"
-                "You can ask me questions about Indian laws (e.g., *Consumer Protection Act*, *RTI Act*, etc.). "
-                "I will answer based strictly on verified statutory text and provide exact Act and page citations."
+                "You can ask me questions about Indian statutory laws. "
+                "I will answer based strictly on verified statutory text and cite the exact Act and page numbers."
             ),
             "sources": []
         }
@@ -122,38 +128,67 @@ for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-        # If this assistant message has sources, show them in an expander
         if msg.get("sources"):
-            with st.expander("📚 View Cited Sources & Excerpts"):
+            with st.expander("📚 View Cited Sources & Statutory Excerpts"):
                 for idx, src in enumerate(msg["sources"], 1):
-                    st.markdown(f"**Source {idx}:** `{src['source']}` — **Page {src['page']}** (Relevance: `{src['score']}`)")
+                    act_name = get_act_title(src['source'])
+                    st.markdown(f"**Source {idx}:** 📜 **{act_name}** (`{src['source']}`) — **Page {src['page']}** (Relevance: `{src['score']}`)")
                     if src.get("text"):
                         st.caption(f"*\"{src['text']}\"*")
                     st.divider()
 
+# --- 5. Available Acts & Suggested Questions (Shown on fresh chat) ---
+active_query = None
 
-# --- 5. User Input Handling ---
-if user_question := st.chat_input("Ask a question (e.g., What are consumer rights regarding misleading ads?)..."):
+if len(st.session_state.messages) <= 1:
+    # A. Display Available Acts Card
+    with st.expander("📜 View All Available Acts in Knowledge Base", expanded=True):
+        pdf_dir = PROJECT_ROOT / "data" / "pdfs"
+        if pdf_dir.exists():
+            pdf_files = sorted(list(pdf_dir.glob("*.pdf")))
+            cols = st.columns(2)
+            for i, pdf in enumerate(pdf_files):
+                title = get_act_title(pdf.name)
+                col = cols[i % 2]
+                col.markdown(f"✅ **{title}** (`{pdf.name}`)")
+
+    st.markdown("##### 💡 Suggested Questions to get started:")
+    col1, col2 = st.columns(2)
+
+    suggestions = [
+        "What are consumer rights regarding misleading advertisements?",
+        "What constitutes an unfair trade practice under Consumer Protection Act?",
+        "Who can file a consumer complaint and where?",
+        "What are the remedies available for defective goods or services?"
+    ]
+
+    for i, suggestion in enumerate(suggestions):
+        col = col1 if i % 2 == 0 else col2
+        if col.button(f"👉 {suggestion}", key=f"sug_{i}", use_container_width=True):
+            active_query = suggestion
+
+# --- 6. User Input Handling ---
+chat_input_val = st.chat_input("Ask a question about Indian laws (or click a suggestion above)...")
+if chat_input_val:
+    active_query = chat_input_val
+
+if active_query:
     # 1. Append and display user's question
     st.session_state.messages.append({
         "role": "user",
-        "content": user_question,
+        "content": active_query,
         "sources": []
     })
     with st.chat_message("user"):
-        st.markdown(user_question)
+        st.markdown(active_query)
 
     # 2. Retrieve context and generate answer
     with st.chat_message("assistant"):
-        with st.spinner("Searching legal acts and preparing citation..."):
-            # Step A: Retrieve top-k relevant chunks
-            retrieved_chunks = retriever.retrieve(user_question, top_k=top_k)
-
-            # Step B: Generate grounded answer via Gemini
-            result = generator.generate_answer(user_question, retrieved_chunks)
+        with st.spinner("Searching legal acts and preparing citations..."):
+            retrieved_chunks = retriever.retrieve(active_query, top_k=top_k)
+            result = generator.generate_answer(active_query, retrieved_chunks)
             answer_text = result["answer"]
 
-            # Step C: Pair chunks with source metadata for expander
             full_sources = []
             for chunk in retrieved_chunks:
                 full_sources.append({
@@ -163,14 +198,15 @@ if user_question := st.chat_input("Ask a question (e.g., What are consumer right
                     "text": chunk.get("text", "")
                 })
 
-        # Step D: Display assistant answer
+        # Display assistant answer
         st.markdown(answer_text)
 
-        # Step E: Display expandable sources
+        # Display expandable sources
         if full_sources:
-            with st.expander("📚 View Cited Sources & Excerpts"):
+            with st.expander("📚 View Cited Sources & Statutory Excerpts"):
                 for idx, src in enumerate(full_sources, 1):
-                    st.markdown(f"**Source {idx}:** `{src['source']}` — **Page {src['page']}** (Relevance: `{src['score']}`)")
+                    act_name = get_act_title(src['source'])
+                    st.markdown(f"**Source {idx}:** 📜 **{act_name}** (`{src['source']}`) — **Page {src['page']}** (Relevance: `{src['score']}`)")
                     st.caption(f"*\"{src['text']}\"*")
                     st.divider()
 
@@ -180,3 +216,4 @@ if user_question := st.chat_input("Ask a question (e.g., What are consumer right
         "content": answer_text,
         "sources": full_sources
     })
+    st.rerun()
