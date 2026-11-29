@@ -4,36 +4,27 @@ app/generator.py - Answer Generation Module with Google Gemini
 
 import os
 from pathlib import Path
+import requests
 from dotenv import load_dotenv
 
-# Optional: Windows certificate trust store
-try:
-    import truststore
-    truststore.inject_into_ssl()
-except ImportError:
-    pass
-
-import google.generativeai as genai
-
-# Load environment variables from local .env if present
 BASE_DIR = Path(__file__).resolve().parent.parent
 ENV_PATH = BASE_DIR / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
-CANDIDATE_MODELS = [
+MODELS_TO_TRY = [
     "gemini-flash-lite-latest",
-    "gemini-2.5-flash",
     "gemini-flash-latest",
+    "gemini-1.5-flash-latest"
 ]
 
 
 class LegalAnswerGenerator:
     """
-    Connects to Google Gemini to generate answers grounded in retrieved legal excerpts.
+    Generates grounded legal answers using Google Gemini REST API.
     """
 
-    def __init__(self, model_name: str = "gemini-flash-lite-latest"):
-        # 1. Read API key from Streamlit Cloud Secrets first, then fallback to local .env
+    def __init__(self):
+        # 1. Fetch API key from Streamlit Cloud Secrets first, then fallback to local .env
         api_key = None
         try:
             import streamlit as st
@@ -50,15 +41,10 @@ class LegalAnswerGenerator:
                 "GOOGLE_API_KEY is missing! Please configure it in your Streamlit Cloud Secrets or local .env file."
             )
 
-        # 2. Configure Google Gemini with REST transport
-        genai.configure(api_key=api_key, transport="rest")
-        self.model_name = model_name
-        print(f"LegalAnswerGenerator ready (using {self.model_name}).")
+        self.api_key = api_key.strip().strip('"').strip("'")
+        print("LegalAnswerGenerator ready.")
 
     def build_prompt(self, question: str, retrieved_chunks: list) -> str:
-        """
-        Constructs a strict, ground-truth prompt for Gemini with numbered citations.
-        """
         context_blocks = []
         for i, chunk in enumerate(retrieved_chunks, 1):
             source = chunk.get("source", "Unknown Act")
@@ -92,13 +78,9 @@ USER QUESTION:
 {question}
 
 LEGAL ASSISTANT ANSWER:"""
-
         return prompt
 
     def generate_answer(self, question: str, retrieved_chunks: list) -> dict:
-        """
-        Generates an answer from Gemini and returns both the answer text and source citations.
-        """
         if not retrieved_chunks:
             return {
                 "answer": "No relevant legal documents were found in the database for your query.",
@@ -107,19 +89,39 @@ LEGAL ASSISTANT ANSWER:"""
 
         prompt = self.build_prompt(question, retrieved_chunks)
 
-        response = None
-        last_error = None
-        for candidate in [self.model_name] + CANDIDATE_MODELS:
-            try:
-                m = genai.GenerativeModel(candidate)
-                response = m.generate_content(prompt)
-                if response and response.text:
-                    break
-            except Exception as e:
-                last_error = e
-                continue
+        payload = {
+            "contents": [
+                {
+                    "parts": [{"text": prompt}]
+                }
+            ]
+        }
+        headers = {
+            "Content-Type": "application/json",
+            "X-goog-api-key": self.api_key
+        }
 
-        if not response or not response.text:
+        generated_text = None
+        last_error = None
+
+        for model_name in MODELS_TO_TRY:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+            try:
+                response = requests.post(url, headers=headers, json=payload, timeout=30)
+                if response.status_code == 200:
+                    data = response.json()
+                    candidates = data.get("candidates", [])
+                    if candidates:
+                        parts = candidates[0].get("content", {}).get("parts", [])
+                        if parts:
+                            generated_text = parts[0].get("text", "")
+                            break
+                else:
+                    last_error = f"HTTP {response.status_code}: {response.text}"
+            except Exception as e:
+                last_error = str(e)
+
+        if not generated_text:
             raise RuntimeError(f"Could not generate answer from Gemini: {last_error}")
 
         sources = []
@@ -133,7 +135,7 @@ LEGAL ASSISTANT ANSWER:"""
                 sources.append(source_info)
 
         return {
-            "answer": response.text,
+            "answer": generated_text,
             "sources": sources
         }
 
