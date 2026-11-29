@@ -1,20 +1,8 @@
-# PDF parsing
-PyMuPDF==1.25.4
-
-# Embeddings (free, runs locally)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
 sentence-transformers==3.4.1
-
-# Vector database (local mode, no Docker needed)
 qdrant-client==1.13.3
-
-# LLM for answer generation (Google Gemini via AI Studio)
 google-generativeai==0.8.5
-
-# Web UI
 streamlit==1.45.1
-
-# Load .env file
 python-dotenv==1.1.0
-
-# Windows SSL certificate support
-truststore>=0.10.0
+PyMuPDF==1.25.4
