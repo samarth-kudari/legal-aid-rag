@@ -4,6 +4,7 @@ app/ui.py - Streamlit Chat Interface for Legal-Aid Assistant
 
 import sys
 from pathlib import Path
+from datetime import datetime
 import streamlit as st
 
 # Add the 'app' directory to Python path
@@ -28,6 +29,33 @@ ACT_NAME_MAP = {
 def get_act_title(filename: str) -> str:
     """Returns official human-readable Act title if mapped, otherwise the filename."""
     return ACT_NAME_MAP.get(filename, filename.replace(".pdf", ""))
+
+
+def format_chat_transcript(messages: list) -> str:
+    """Formats the chat session history into a clean plain-text transcript."""
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    lines = [
+        "=" * 70,
+        "NYAYASAHAY - INDIAN LEGAL-AID ASSISTANT CHAT TRANSCRIPT",
+        f"Exported on: {timestamp}",
+        "=" * 70,
+        ""
+    ]
+    for msg in messages:
+        role_label = "CITIZEN (USER)" if msg["role"] == "user" else "NYAYASAHAY (LEGAL ASSISTANT)"
+        lines.append(f"[{role_label}]")
+        lines.append(msg.get("content", "").strip())
+
+        if msg.get("sources"):
+            lines.append("\n  CITED STATUTORY SOURCES:")
+            for s_idx, src in enumerate(msg["sources"], 1):
+                act_name = get_act_title(src.get("source", "Unknown"))
+                lines.append(
+                    f"  {s_idx}. {act_name} (File: {src.get('source')}, Page {src.get('page')}, Relevance: {src.get('score')})"
+                )
+        lines.append("-" * 70)
+        lines.append("")
+    return "\n".join(lines)
 
 
 # --- 1. Streamlit Page Configuration ---
@@ -91,6 +119,19 @@ with st.sidebar:
         st.warning("`data/pdfs/` folder not found.")
 
     st.markdown("---")
+    st.markdown("### ⚙️ Session Controls")
+
+    # Download chat transcript if there are messages
+    if "messages" in st.session_state and len(st.session_state.messages) > 1:
+        transcript_text = format_chat_transcript(st.session_state.messages)
+        st.download_button(
+            label="📥 Download Conversation",
+            data=transcript_text,
+            file_name=f"NyayaSahay_Chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt",
+            mime="text/plain",
+            use_container_width=True,
+            help="Download chat history including questions, answers, and statutory citations."
+        )
 
     # Reset chat button
     if st.button("🗑️ Clear Conversation", use_container_width=True):

@@ -21,6 +21,44 @@ QDRANT_PATH = str(BASE_DIR / "qdrant_data")
 COLLECTION_NAME = "legal_docs"
 EMBEDDING_MODEL_NAME = "BAAI/bge-small-en-v1.5"
 
+# Shared in-process singleton to prevent lock conflicts on Streamlit
+_shared_qdrant_client = None
+_shared_embedding_model = None
+
+
+def get_shared_model():
+    global _shared_embedding_model
+    if _shared_embedding_model is None:
+        _shared_embedding_model = SentenceTransformer(EMBEDDING_MODEL_NAME)
+    return _shared_embedding_model
+
+
+def get_shared_client(qdrant_path: str = QDRANT_PATH):
+    global _shared_qdrant_client
+    if _shared_qdrant_client is not None:
+        return _shared_qdrant_client
+
+    # Remove stale lock file if left over from previous process crash/hot-reload
+    lock_file = Path(qdrant_path) / ".lock"
+    if lock_file.exists():
+        try:
+            lock_file.unlink()
+        except Exception:
+            pass
+
+    try:
+        _shared_qdrant_client = QdrantClient(path=qdrant_path)
+    except Exception as e:
+        # If lock collision occurred, force-clean lock and retry once
+        if lock_file.exists():
+            try:
+                lock_file.unlink()
+            except Exception:
+                pass
+        _shared_qdrant_client = QdrantClient(path=qdrant_path)
+
+    return _shared_qdrant_client
+
 
 class LegalRetriever:
     """
@@ -28,30 +66,27 @@ class LegalRetriever:
     """
 
     def __init__(self, qdrant_path: str = QDRANT_PATH, collection_name: str = COLLECTION_NAME):
+        global _shared_qdrant_client
         self.qdrant_path = qdrant_path
         self.collection_name = collection_name
 
         print("Initializing LegalRetriever...")
-        # 1. Load the embedding model (cached locally)
-        self.model = SentenceTransformer(EMBEDDING_MODEL_NAME)
+        # 1. Load the embedding model (singleton/cached)
+        self.model = get_shared_model()
 
-        # 2. Remove any stale lock file left behind by Streamlit hot-reloads
-        lock_file = Path(self.qdrant_path) / ".lock"
-        if lock_file.exists():
-            try:
-                lock_file.unlink()
-            except Exception:
-                pass
+        # 2. Connect to Qdrant (singleton/cached)
+        self.client = get_shared_client(self.qdrant_path)
 
-        # 3. Connect to Qdrant
-        self.client = QdrantClient(path=self.qdrant_path)
-
-        # 4. Check if collection exists; if not, auto-ingest
+        # 3. Check if collection exists; if not, auto-ingest
         if not self.client.collection_exists(self.collection_name):
             print(f"Collection '{self.collection_name}' not found. Ingesting from data/pdfs...")
-            self.client.close()
+            try:
+                self.client.close()
+            except Exception:
+                pass
+            _shared_qdrant_client = None
 
-            # Clean lock again before ingest script
+            lock_file = Path(self.qdrant_path) / ".lock"
             if lock_file.exists():
                 try:
                     lock_file.unlink()
@@ -64,13 +99,7 @@ class LegalRetriever:
             chunks = load_all_pdfs(pdf_dir)
             ingest_to_qdrant(chunks, self.qdrant_path)
 
-            # Re-open client after ingestion
-            if lock_file.exists():
-                try:
-                    lock_file.unlink()
-                except Exception:
-                    pass
-            self.client = QdrantClient(path=self.qdrant_path)
+            self.client = get_shared_client(self.qdrant_path)
 
         print("LegalRetriever ready.")
 

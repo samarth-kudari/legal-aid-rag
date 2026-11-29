@@ -5,8 +5,8 @@
 __pycache__/
 *.pyc
 
-# Qdrant local database (auto-generated, can be rebuilt by re-running ingest)
-qdrant_data/
+# Qdrant lock file (ignore lock, but keep the database files)
+qdrant_data/.lock
 
 # Virtual environment
 venv/

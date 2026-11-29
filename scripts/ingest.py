@@ -172,6 +172,10 @@ def ingest_to_qdrant(chunks: list, qdrant_path: str):
     collection_info = client.get_collection(COLLECTION_NAME)
     print(f"\nSUCCESS! Indexed {collection_info.points_count} points in Qdrant collection '{COLLECTION_NAME}'.")
     print(f"Data stored locally in folder: {qdrant_path}")
+    try:
+        client.close()
+    except Exception:
+        pass
 
 
 if __name__ == "__main__":
