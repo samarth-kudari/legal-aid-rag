@@ -1,18 +1,12 @@
 """
 app/ui.py - Streamlit Chat Interface for Legal-Aid Assistant
-
-Phase 6 Goal:
-1. Provide a clean, intuitive web chat UI using Streamlit.
-2. Cache the heavy models (retriever and generator) using @st.cache_resource for instant replies.
-3. Manage conversation history with st.session_state.
-4. Render inline citations and an expandable "Sources Cited" drawer showing exact pages and excerpts.
 """
 
 import sys
 from pathlib import Path
 import streamlit as st
 
-# Add the 'app' directory to Python path so retriever and generator import cleanly
+# Add the 'app' directory to Python path
 APP_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = APP_DIR.parent
 sys.path.append(str(APP_DIR))
@@ -32,16 +26,11 @@ st.set_page_config(
 # --- 2. Cache Models for High Performance ---
 @st.cache_resource(show_spinner="Loading embedding model and legal knowledge base...")
 def load_rag_pipeline():
-    """
-    Initializes the retriever and generator once.
-    Streamlit caches them in memory so they don't reload on every button click.
-    """
     retriever = LegalRetriever()
     generator = LegalAnswerGenerator()
     return retriever, generator
 
 
-# Try loading the RAG pipeline; show a friendly error if something is missing
 try:
     retriever, generator = load_rag_pipeline()
     pipeline_ready = True
@@ -131,29 +120,47 @@ for msg in st.session_state.messages:
                         st.caption(f"*\"{src['text']}\"*")
                     st.divider()
 
+# --- 5. Question Suggestion Boxes (Shown when conversation is fresh) ---
+active_query = None
 
-# --- 5. User Input Handling ---
-if user_question := st.chat_input("Ask a question (e.g., What are consumer rights regarding misleading ads?)..."):
+if len(st.session_state.messages) <= 1:
+    st.markdown("##### 💡 Suggested Questions to get started:")
+    col1, col2 = st.columns(2)
+
+    suggestions = [
+        "What are consumer rights regarding misleading advertisements?",
+        "What constitutes an unfair trade practice under Consumer Protection Act?",
+        "Who can file a consumer complaint and where?",
+        "What are the remedies available for defective goods or services?"
+    ]
+
+    for i, suggestion in enumerate(suggestions):
+        col = col1 if i % 2 == 0 else col2
+        if col.button(f"👉 {suggestion}", key=f"sug_{i}", use_container_width=True):
+            active_query = suggestion
+
+# --- 6. User Input Handling ---
+chat_input_val = st.chat_input("Ask a question about Indian laws (or click a suggestion above)...")
+if chat_input_val:
+    active_query = chat_input_val
+
+if active_query:
     # 1. Append and display user's question
     st.session_state.messages.append({
         "role": "user",
-        "content": user_question,
+        "content": active_query,
         "sources": []
     })
     with st.chat_message("user"):
-        st.markdown(user_question)
+        st.markdown(active_query)
 
     # 2. Retrieve context and generate answer
     with st.chat_message("assistant"):
         with st.spinner("Searching legal acts and preparing citation..."):
-            # Step A: Retrieve top-k relevant chunks
-            retrieved_chunks = retriever.retrieve(user_question, top_k=top_k)
-
-            # Step B: Generate grounded answer via Gemini
-            result = generator.generate_answer(user_question, retrieved_chunks)
+            retrieved_chunks = retriever.retrieve(active_query, top_k=top_k)
+            result = generator.generate_answer(active_query, retrieved_chunks)
             answer_text = result["answer"]
 
-            # Step C: Pair chunks with source metadata for expander
             full_sources = []
             for chunk in retrieved_chunks:
                 full_sources.append({
@@ -163,10 +170,10 @@ if user_question := st.chat_input("Ask a question (e.g., What are consumer right
                     "text": chunk.get("text", "")
                 })
 
-        # Step D: Display assistant answer
+        # Display assistant answer
         st.markdown(answer_text)
 
-        # Step E: Display expandable sources
+        # Display expandable sources
         if full_sources:
             with st.expander("📚 View Cited Sources & Excerpts"):
                 for idx, src in enumerate(full_sources, 1):
@@ -180,3 +187,4 @@ if user_question := st.chat_input("Ask a question (e.g., What are consumer right
         "content": answer_text,
         "sources": full_sources
     })
+    st.rerun()
