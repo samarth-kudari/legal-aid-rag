@@ -1,0 +1,16 @@
+# Secret keys — NEVER commit this
+.env
+
+# Python cache files
+__pycache__/
+*.pyc
+
+# Qdrant local database (auto-generated, can be rebuilt by re-running ingest)
+qdrant_data/
+
+# Virtual environment
+venv/
+
+# IDE files
+.vscode/
+.idea/
