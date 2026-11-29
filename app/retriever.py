@@ -2,6 +2,7 @@
 app/retriever.py - Document Retrieval Module
 """
 
+import sys
 from pathlib import Path
 
 # Optional: Windows certificate trust store
@@ -34,23 +35,43 @@ class LegalRetriever:
         # 1. Load the embedding model (cached locally)
         self.model = SentenceTransformer(EMBEDDING_MODEL_NAME)
 
-        # 2. Check if collection exists (close temp client right after to avoid file lock)
-        temp_client = QdrantClient(path=self.qdrant_path)
-        exists = temp_client.collection_exists(self.collection_name)
-        temp_client.close()
+        # 2. Remove any stale lock file left behind by Streamlit hot-reloads
+        lock_file = Path(self.qdrant_path) / ".lock"
+        if lock_file.exists():
+            try:
+                lock_file.unlink()
+            except Exception:
+                pass
 
-        # 3. If collection doesn't exist, auto-ingest the PDFs
-        if not exists:
-            print(f"Collection '{self.collection_name}' not found. Running auto-ingestion from data/pdfs...")
-            import sys
+        # 3. Connect to Qdrant
+        self.client = QdrantClient(path=self.qdrant_path)
+
+        # 4. Check if collection exists; if not, auto-ingest
+        if not self.client.collection_exists(self.collection_name):
+            print(f"Collection '{self.collection_name}' not found. Ingesting from data/pdfs...")
+            self.client.close()
+
+            # Clean lock again before ingest script
+            if lock_file.exists():
+                try:
+                    lock_file.unlink()
+                except Exception:
+                    pass
+
             sys.path.append(str(BASE_DIR))
             from scripts.ingest import load_all_pdfs, ingest_to_qdrant
             pdf_dir = str(BASE_DIR / "data" / "pdfs")
             chunks = load_all_pdfs(pdf_dir)
             ingest_to_qdrant(chunks, self.qdrant_path)
 
-        # 4. Connect our permanent client
-        self.client = QdrantClient(path=self.qdrant_path)
+            # Re-open client after ingestion
+            if lock_file.exists():
+                try:
+                    lock_file.unlink()
+                except Exception:
+                    pass
+            self.client = QdrantClient(path=self.qdrant_path)
+
         print("LegalRetriever ready.")
 
     def retrieve(self, query: str, top_k: int = 4):
@@ -83,7 +104,7 @@ if __name__ == "__main__":
     print("=" * 60)
 
     retriever = LegalRetriever()
-    test_query = "What rights does a consumer have against unfair trade practices?"
+    test_query = "What happens if a cheque bounces under the Negotiable Instruments Act?"
     print(f"\nQuestion: \"{test_query}\"")
     print("\nSearching Qdrant for top 3 matching chunks...\n")
 
