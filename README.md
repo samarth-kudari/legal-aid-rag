@@ -106,7 +106,7 @@ python scripts\ingest.py
 streamlit run app\ui.py
 ```
 
-The app will open automatically in your browser at `http://localhost:8501`.
+The app will open automatically in your browser at `https://legal-aid-rag-hnqvfltmbz8psqsjdffbvr.streamlit.app/`.
 
 ---
 
