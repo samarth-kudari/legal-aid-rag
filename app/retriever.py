@@ -27,24 +27,21 @@ COLLECTION_NAME = "legal_docs"
 EMBEDDING_MODEL_NAME = "BAAI/bge-small-en-v1.5"
 
 
-class LegalRetriever:
-    """
-    Handles similarity search over indexed legal documents in Qdrant.
-    """
-
     def __init__(self, qdrant_path: str = QDRANT_PATH, collection_name: str = COLLECTION_NAME):
         self.qdrant_path = qdrant_path
         self.collection_name = collection_name
 
         print("Initializing LegalRetriever...")
-        # 1. Load the embedding model (cached locally, fast to load)
+        # 1. Load the embedding model (cached locally)
         self.model = SentenceTransformer(EMBEDDING_MODEL_NAME)
 
-        # 2. Connect to local Qdrant
-        self.client = QdrantClient(path=self.qdrant_path)
+        # 2. Check if collection exists (close temp client right after to avoid file lock)
+        temp_client = QdrantClient(path=self.qdrant_path)
+        exists = temp_client.collection_exists(self.collection_name)
+        temp_client.close()
 
-        # Verify collection exists, or auto-ingest if running on a fresh deployment
-        if not self.client.collection_exists(self.collection_name):
+        # 3. If collection doesn't exist, auto-ingest the PDFs
+        if not exists:
             print(f"Collection '{self.collection_name}' not found. Running auto-ingestion from data/pdfs...")
             import sys
             sys.path.append(str(BASE_DIR))
@@ -52,6 +49,9 @@ class LegalRetriever:
             pdf_dir = str(BASE_DIR / "data" / "pdfs")
             chunks = load_all_pdfs(pdf_dir)
             ingest_to_qdrant(chunks, self.qdrant_path)
+
+        # 4. Connect our permanent client
+        self.client = QdrantClient(path=self.qdrant_path)
         print("LegalRetriever ready.")
 
     def retrieve(self, query: str, top_k: int = 4):
