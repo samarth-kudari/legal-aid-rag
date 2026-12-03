@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NyayaSahay — Indian Legal-Aid Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-icon" aria-hidden="true">⚖️</span>
+          <div>
+            <h1>NyayaSahay</h1>
+            <p class="brand-sub">AI Indian Legal-Aid Assistant</p>
+          </div>
+        </div>
+        <button id="closeSidebarBtn" class="icon-btn mobile-only" title="Close sidebar" aria-label="Close sidebar">✕</button>
+      </div>
+
+      <div class="sidebar-scroll">
+        <div class="info-card">
+          <strong>Strict RAG Grounding</strong>
+          <p>Answers citizen queries grounded in official Indian Acts and your uploaded legal documents with exact citations.</p>
+        </div>
+
+        <section class="sidebar-section">
+          <div class="slider-header">
+            <label for="topKSlider">Relevant Sections</label>
+            <span id="topKValue" class="badge">3</span>
+          </div>
+          <input id="topKSlider" type="range" min="1" max="6" value="3" />
+          <p class="helper-text">Number of statutory excerpts retrieved per query.</p>
+        </section>
+
+        <section id="sessionDocsSection" class="sidebar-section hidden">
+          <h2>Uploaded in Session</h2>
+          <ul id="sessionDocsList" class="act-list"></ul>
+        </section>
+
+        <section class="sidebar-section">
+          <h2>Indexed Acts</h2>
+          <ul id="actsList" class="act-list">
+            <li class="muted">Loading indexed acts...</li>
+          </ul>
+        </section>
+      </div>
+
+      <div class="sidebar-footer">
+        <button id="downloadBtn" class="sidebar-btn" type="button" disabled>
+          <span>📥</span> Download Transcript
+        </button>
+        <button id="clearBtn" class="sidebar-btn danger" type="button">
+          <span>🗑️</span> Clear Conversation
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Chat Panel -->
+    <main class="main-panel">
+      <header class="top-header">
+        <div class="top-header-left">
+          <button id="openSidebarBtn" class="icon-btn mobile-only" title="Open sidebar" aria-label="Open sidebar">☰</button>
+          <div>
+            <h2>🇮🇳 Indian Legal-Aid Assistant</h2>
+            <p class="subtitle">Verified statutory answers • Multi-language • Document &amp; Voice input</p>
+          </div>
+        </div>
+        <div id="statusPill" class="status-pill">Ready</div>
+      </header>
+
+      <div id="chatMessages" class="chat-messages" aria-live="polite">
+        <!-- Welcome message + available acts + suggested questions injected by JS -->
+      </div>
+
+      <!-- Docked Bottom Input Region -->
+      <footer class="composer-wrapper">
+        <div id="errorBanner" class="error-banner hidden" role="alert">
+          <span id="errorText"></span>
+          <button id="dismissErrorBtn" class="error-dismiss" type="button" aria-label="Dismiss error">✕</button>
+        </div>
+
+        <div id="fileChipsContainer" class="file-chips hidden" aria-label="Selected files"></div>
+
+        <div id="composerBar" class="composer-bar">
+          <!-- Left: + File Upload Button -->
+          <input
+            id="fileInput"
+            type="file"
+            accept=".pdf,.docx,.txt,.png,.jpg,.jpeg"
+            multiple
+            hidden
+          />
+          <button
+            id="attachBtn"
+            class="composer-icon-btn attach-btn"
+            type="button"
+            title="Attach legal document (.pdf, .docx, .txt, .png, .jpg)"
+            aria-label="Attach files"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
+
+          <!-- Center: Auto-expanding text input -->
+          <textarea
+            id="queryInput"
+            class="query-input"
+            rows="1"
+            placeholder="Ask a legal question or attach a document..."
+            aria-label="Legal query input"
+          ></textarea>
+
+          <!-- Right Controls (in exact order): Language Dropdown, Mic Button, Send Button -->
+          <div class="composer-right">
+            <!-- 1. Language Dropdown -->
+            <div class="lang-select-wrap" title="Select response &amp; voice language">
+              <select id="languageSelect" class="lang-select" aria-label="Language selection">
+                <option value="English">English</option>
+                <option value="Hindi">Hindi</option>
+                <option value="Kannada">Kannada</option>
+                <option value="Tamil">Tamil</option>
+                <option value="Telugu">Telugu</option>
+                <option value="Marathi">Marathi</option>
+              </select>
+              <svg class="lang-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </div>
+
+            <!-- 2. Mic Button -->
+            <button
+              id="micBtn"
+              class="composer-icon-btn mic-btn"
+              type="button"
+              title="Voice input (Groq Whisper)"
+              aria-label="Toggle voice recording"
+              aria-pressed="false"
+            >
+              <svg class="mic-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                <line x1="12" y1="19" x2="12" y2="23"></line>
+                <line x1="8" y1="23" x2="16" y2="23"></line>
+              </svg>
+              <span class="mic-spinner hidden" aria-hidden="true"></span>
+            </button>
+
+            <!-- 3. Circular Blue Send Button -->
+            <button
+              id="sendBtn"
+              class="send-btn"
+              type="button"
+              title="Send message"
+              aria-label="Send message"
+              disabled
+            >
+              <svg class="send-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="19" x2="12" y2="5"></line>
+                <polyline points="5 12 12 5 19 12"></polyline>
+              </svg>
+              <span class="send-spinner hidden" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+
+        <p class="composer-hint">
+          Supports <code>.pdf</code>, <code>.docx</code>, <code>.txt</code>, <code>.png</code>, <code>.jpg</code> • Press <kbd>Enter</kbd> to send, <kbd>Shift+Enter</kbd> for new line
+        </p>
+      </footer>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
